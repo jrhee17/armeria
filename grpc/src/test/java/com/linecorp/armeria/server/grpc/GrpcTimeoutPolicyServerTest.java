@@ -28,6 +28,8 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import com.google.common.util.concurrent.Uninterruptibles;
+
 import com.linecorp.armeria.client.grpc.GrpcClients;
 import com.linecorp.armeria.common.HttpResponse;
 import com.linecorp.armeria.common.grpc.protocol.GrpcHeaderNames;
@@ -36,6 +38,10 @@ import com.linecorp.armeria.server.ServerBuilder;
 import com.linecorp.armeria.server.ServiceRequestContext;
 import com.linecorp.armeria.testing.junit5.server.ServerExtension;
 
+import io.grpc.Metadata;
+import io.grpc.ServerCall;
+import io.grpc.ServerCallHandler;
+import io.grpc.ServerInterceptor;
 import io.grpc.Status.Code;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
@@ -132,6 +138,29 @@ class GrpcTimeoutPolicyServerTest {
         }
     };
 
+    @RegisterExtension
+    static ServerExtension slowInterceptorServer = new ServerExtension() {
+        @Override
+        protected void configure(ServerBuilder sb) {
+            sb.requestTimeoutMillis(0);
+            sb.service(GrpcService.builder()
+                                  .timeoutPolicy(GrpcTimeoutPolicy.useGrpcTimeoutHeader(MAX))
+                                  .addService(new TimeoutReportingService())
+                                  .useBlockingTaskExecutor(true)
+                                  .intercept(new ServerInterceptor() {
+                                      @Override
+                                      public <I, O> ServerCall.Listener<I> interceptCall(
+                                              ServerCall<I, O> call, Metadata headers,
+                                              ServerCallHandler<I, O> next) {
+                                          // Simulate a slow interceptor on the blocking executor.
+                                          Uninterruptibles.sleepUninterruptibly(Duration.ofSeconds(1));
+                                          return next.startCall(call, headers);
+                                      }
+                                  })
+                                  .build());
+        }
+    };
+
     @Test
     void longClientTimeoutIsCapped() {
         final TestServiceBlockingStub client =
@@ -173,6 +202,19 @@ class GrpcTimeoutPolicyServerTest {
                                                           .responseTimeoutMillis(0)
                                                           .setHeader(GrpcHeaderNames.GRPC_TIMEOUT, "300m")
                                                           .build(TestServiceBlockingStub.class);
+        assertThatThrownBy(() -> requestTimeoutMillis(client))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, cause -> {
+                    assertThat(cause.getStatus().getCode()).isEqualTo(Code.DEADLINE_EXCEEDED);
+                });
+    }
+
+    @Test
+    void deadlineExpiresWhileBlockingInterceptorIsRunning() {
+        final TestServiceBlockingStub client =
+                GrpcClients.builder(slowInterceptorServer.httpUri())
+                           .responseTimeoutMillis(0)
+                           .setHeader(GrpcHeaderNames.GRPC_TIMEOUT, "300m")
+                           .build(TestServiceBlockingStub.class);
         assertThatThrownBy(() -> requestTimeoutMillis(client))
                 .isInstanceOfSatisfying(StatusRuntimeException.class, cause -> {
                     assertThat(cause.getStatus().getCode()).isEqualTo(Code.DEADLINE_EXCEEDED);
