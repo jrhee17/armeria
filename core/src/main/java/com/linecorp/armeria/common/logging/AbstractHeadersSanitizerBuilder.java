@@ -59,9 +59,6 @@ abstract class AbstractHeadersSanitizerBuilder<SELF extends AbstractHeadersSanit
     @Nullable
     private Map<AsciiString, List<HeaderMaskingFunction>> perHeaderMaskingFunctions;
 
-    @Nullable
-    private QueryParamMaskingFunction queryParamMaskingFunction;
-
     @SuppressWarnings("unchecked")
     final SELF self() {
         return (SELF) this;
@@ -95,8 +92,9 @@ abstract class AbstractHeadersSanitizerBuilder<SELF extends AbstractHeadersSanit
     }
 
     /**
-     * Sets the {@link Function} to use to maskFunction headers before logging.
-     * The default maskingFunction is {@link HeaderMaskingFunction#of()}
+     * Sets the {@link HeaderMaskingFunction} for sensitive headers without an explicit
+     * {@link #maskHeader(CharSequence, HeaderMaskingFunction)} registration.
+     * The default masking function is {@link HeaderMaskingFunction#of()}.
      *
      * <pre>{@code
      * builder.maskingFunction((name, value) -> {
@@ -127,7 +125,8 @@ abstract class AbstractHeadersSanitizerBuilder<SELF extends AbstractHeadersSanit
      * {@link #maskingFunction(HeaderMaskingFunction)} which only applies to
      * {@linkplain #sensitiveHeaders(CharSequence...) sensitive headers}, this method
      * targets a specific header by name. Multiple functions for the same header are
-     * applied in the order they are added.
+     * applied in the order they are added. Explicit functions replace the shared masking
+     * function for that header, regardless of builder call order.
      */
     @UnstableApi
     public SELF maskHeader(CharSequence headerName, HeaderMaskingFunction maskingFunction) {
@@ -145,8 +144,8 @@ abstract class AbstractHeadersSanitizerBuilder<SELF extends AbstractHeadersSanit
     /**
      * Adds the query parameter names whose values should be masked with {@code ****} in the
      * {@code :path} header before logging. Query parameter names are case-sensitive.
-     * This is a convenience method that internally sets a {@link QueryParamMaskingFunction}
-     * which masks matched parameter values.
+     * This is a convenience method that registers a {@code :path} masking function at this
+     * position in the registration order. Repeated calls add more functions.
      */
     @UnstableApi
     public SELF maskQueryParams(String... queryParams) {
@@ -157,56 +156,45 @@ abstract class AbstractHeadersSanitizerBuilder<SELF extends AbstractHeadersSanit
     /**
      * Adds the query parameter names whose values should be masked with {@code ****} in the
      * {@code :path} header before logging. Query parameter names are case-sensitive.
-     * This is a convenience method that internally sets a {@link QueryParamMaskingFunction}
-     * which masks matched parameter values.
+     * This is a convenience method that registers a {@code :path} masking function at this
+     * position in the registration order. Repeated calls add more functions.
      */
     @UnstableApi
     public SELF maskQueryParams(Iterable<String> queryParams) {
         requireNonNull(queryParams, "queryParams");
         final ImmutableSet<String> paramSet = ImmutableSet.copyOf(queryParams);
-        queryParamMaskingFunction((name, value) ->
-                paramSet.contains(name) ? "****" : value);
-        return self();
+        return queryParamMaskingFunction(
+                (name, value) -> paramSet.contains(name) ? "****" : value);
     }
 
     /**
-     * Sets the {@link QueryParamMaskingFunction} that is applied to every query parameter
+     * Adds a {@link QueryParamMaskingFunction} that is applied to every query parameter
      * in the {@code :path} header before logging. Return the original value to leave a
      * parameter unchanged, or {@code null} to remove it from the log.
+     * The function is registered in order alongside other {@code :path} masking functions.
      */
     @UnstableApi
     public SELF queryParamMaskingFunction(QueryParamMaskingFunction queryParamMaskingFunction) {
-        this.queryParamMaskingFunction =
-                requireNonNull(queryParamMaskingFunction, "queryParamMaskingFunction");
-        return self();
+        requireNonNull(queryParamMaskingFunction, "queryParamMaskingFunction");
+        return maskHeader(HttpHeaderNames.PATH,
+                          new QueryParamMaskingValueSanitizer(queryParamMaskingFunction));
     }
 
     /**
-     * Builds a per-header map of masking functions by merging sensitive headers,
-     * query param masking, and per-header custom functions.
+     * Builds a per-header map using explicit functions when present, otherwise the shared
+     * masking function for sensitive headers.
      */
     final Map<AsciiString, List<HeaderMaskingFunction>> headerMaskingFunctions() {
         final Map<AsciiString, List<HeaderMaskingFunction>> result = new LinkedHashMap<>();
 
-        // 1. Sensitive headers each get the shared masking function.
-        final HeaderMaskingFunction sensitiveFn = maskingFunction;
         for (AsciiString header : sensitiveHeaders()) {
-            result.computeIfAbsent(header, k -> new ArrayList<>()).add(sensitiveFn);
+            result.put(header, ImmutableList.of(maskingFunction));
         }
 
-        // 2. Query param masking targets :path.
-        if (queryParamMaskingFunction != null) {
-            result.computeIfAbsent(HttpHeaderNames.PATH, k -> new ArrayList<>())
-                  .add(new QueryParamMaskingValueSanitizer(queryParamMaskingFunction));
-        }
-
-        // 3. Per-header custom functions.
         if (perHeaderMaskingFunctions != null) {
-            perHeaderMaskingFunctions.forEach((name, fns) ->
-                    result.computeIfAbsent(name, k -> new ArrayList<>()).addAll(fns));
+            result.putAll(perHeaderMaskingFunctions);
         }
 
-        // Convert to immutable.
         final ImmutableMap.Builder<AsciiString, List<HeaderMaskingFunction>> immutable =
                 ImmutableMap.builder();
         result.forEach((name, fns) -> immutable.put(name, ImmutableList.copyOf(fns)));
