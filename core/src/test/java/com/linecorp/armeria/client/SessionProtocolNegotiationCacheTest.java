@@ -120,13 +120,13 @@ class SessionProtocolNegotiationCacheTest {
                 Endpoint.of("127.0.0.1", 8080), SessionProtocol.H1C))
                 .isEqualTo(expectedKey);
         assertThat(SessionProtocolNegotiationCache.key(
+                Endpoint.of("::ffff:127.0.0.1", 8080), SessionProtocol.H1C))
+                .isEqualTo(expectedKey);
+        assertThat(SessionProtocolNegotiationCache.key(
+                Endpoint.of("::ffff:7f00:1", 8080), SessionProtocol.H1C))
+                .isEqualTo(expectedKey);
+        assertThat(SessionProtocolNegotiationCache.key(
                 new InetSocketAddress("127.0.0.1", 8080)))
-                .isEqualTo(expectedKey);
-        assertThat(SessionProtocolNegotiationCache.key(
-                InetSocketAddress.createUnresolved("127.0.0.1", 8080)))
-                .isEqualTo(expectedKey);
-        assertThat(SessionProtocolNegotiationCache.key(
-                InetSocketAddress.createUnresolved("::ffff:127.0.0.1", 8080)))
                 .isEqualTo(expectedKey);
     }
 
@@ -144,12 +144,6 @@ class SessionProtocolNegotiationCacheTest {
                 .isEqualTo(expectedKey);
         assertThat(SessionProtocolNegotiationCache.key(
                 new InetSocketAddress("0:0:0:0:0:0:0:1", 8080)))
-                .isEqualTo(expectedKey);
-        assertThat(SessionProtocolNegotiationCache.key(
-                InetSocketAddress.createUnresolved("::1", 8080)))
-                .isEqualTo(expectedKey);
-        assertThat(SessionProtocolNegotiationCache.key(
-                InetSocketAddress.createUnresolved("0:0:0:0:0:0:0:1", 8080)))
                 .isEqualTo(expectedKey);
     }
 
@@ -224,14 +218,6 @@ class SessionProtocolNegotiationCacheTest {
                 addr1, HttpPreference.PREFACE)).isTrue();
         assertThat(SessionProtocolNegotiationCache.isUnsupported(
                 addr2, HttpPreference.PREFACE)).isFalse();
-    }
-
-    @Test
-    void unresolvedIpAddrMatchesResolvedEndpoint() {
-        final InetSocketAddress unresolved = InetSocketAddress.createUnresolved("127.0.0.1", 8080);
-        final Endpoint endpoint = Endpoint.of("127.0.0.1", 8080);
-        SessionProtocolNegotiationCache.setUnsupported(unresolved, H2C);
-        assertThat(SessionProtocolNegotiationCache.isUnsupported(endpoint, H2C)).isTrue();
     }
 
     private static InetSocketAddress toRemoteAddress(Endpoint endpoint) throws UnknownHostException {

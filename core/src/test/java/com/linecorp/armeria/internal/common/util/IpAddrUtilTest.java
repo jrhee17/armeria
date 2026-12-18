@@ -23,8 +23,41 @@ import java.net.InetSocketAddress;
 import java.net.UnknownHostException;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class IpAddrUtilTest {
+
+    @CsvSource({
+            "192.0.2.1, 192.0.2.1",
+            "::, ::",
+            "::1, ::1",
+            "2001:0db8:0000:0000:0000:0000:0000:0001, 2001:db8::1",
+            "[2001:db8::1], 2001:db8::1",
+            "fe80::1%eth0, fe80::1",
+            "::c000:201, ::c000:201",
+            "2001:db8::ffff:c000:201, 2001:db8::ffff:c000:201",
+            "::ffff:192.0.2.1, 192.0.2.1",
+            "::ffff:c000:201, 192.0.2.1",
+            "0:0:0:0:0:FFFF:C000:0201, 192.0.2.1",
+            "[::ffff:192.0.2.1], 192.0.2.1",
+            "::ffff:192.0.2.1%1, 192.0.2.1",
+            "::ffff:0.0.0.0, 0.0.0.0",
+            "::ffff:255.255.255.255, 255.255.255.255"
+    })
+    @ParameterizedTest
+    void normalize(String ipAddr, String expected) {
+        assertThat(IpAddrUtil.normalize(ipAddr)).isEqualTo(expected);
+    }
+
+    @NullSource
+    @ValueSource(strings = { "", "example.com", "256.0.0.1", "2001:db8::gggg" })
+    @ParameterizedTest
+    void normalizeInvalidIpAddr(String ipAddr) {
+        assertThat(IpAddrUtil.normalize(ipAddr)).isNull();
+    }
 
     @Test
     void testIsCreatedWithIpAddressOnly() throws UnknownHostException {
