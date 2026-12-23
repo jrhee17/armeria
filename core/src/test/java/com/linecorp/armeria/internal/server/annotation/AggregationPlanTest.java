@@ -42,7 +42,9 @@ import com.linecorp.armeria.common.RequestHeaders;
 import com.linecorp.armeria.common.annotation.Nullable;
 import com.linecorp.armeria.common.multipart.Multipart;
 import com.linecorp.armeria.common.multipart.MultipartFile;
+import com.linecorp.armeria.internal.server.annotation.AggregationPlan.AggregationRequirement;
 import com.linecorp.armeria.internal.server.annotation.AggregationPlan.AggregationType;
+import com.linecorp.armeria.internal.server.annotation.AnnotatedValueResolver.RequestObjectResolvers;
 import com.linecorp.armeria.server.ServiceRequestContext;
 import com.linecorp.armeria.server.annotation.Header;
 import com.linecorp.armeria.server.annotation.Param;
@@ -69,7 +71,9 @@ class AggregationPlanTest {
             "nestedBean, NONE, NONE, MULTIPART",
             "nestedConflict, AGGREGATE, AGGREGATE, CONFLICT",
             "plainObject, AGGREGATE, AGGREGATE, AGGREGATE",
-            "customConverter, AGGREGATE, AGGREGATE, AGGREGATE"
+            "customConverter, AGGREGATE, AGGREGATE, AGGREGATE",
+            "nestedConverter, AGGREGATE, AGGREGATE, AGGREGATE",
+            "beanClassConverter, AGGREGATE, AGGREGATE, AGGREGATE"
     })
     void resolverRequirements(String methodName, AggregationType other,
                               AggregationType form, AggregationType multipart) {
@@ -115,21 +119,54 @@ class AggregationPlanTest {
                 .isEqualTo(AggregationType.CONFLICT);
     }
 
+    @Test
+    void programmaticConverterRequiresRawBody() {
+        final AggregationPlan plan = AggregationPlan.from(resolvers(
+                "headersBean", ImmutableList.of(new FallthroughConverter())));
+        assertThat(plan.aggregationType(headers(MediaType.JSON))).isEqualTo(AggregationType.AGGREGATE);
+        assertThat(plan.aggregationType(headers(MediaType.MULTIPART_FORM_DATA)))
+                .isEqualTo(AggregationType.AGGREGATE);
+    }
+
+    @Test
+    void converterAnnotationsDoNotLeakToSiblingParameters() {
+        final Method method = serviceMethod("converterScopes");
+        final RequestObjectResolvers objectResolvers = AnnotatedValueResolver.toRequestObjectResolvers(
+                ImmutableList.of(), method);
+        try (DependencyInjector injector = DependencyInjector.ofReflective()) {
+            final List<AnnotatedValueResolver> resolvers = AnnotatedValueResolver.ofServiceMethod(
+                    method, ImmutableSet.of(), objectResolvers, false, injector, null);
+            assertThat(resolvers.get(0).aggregationRequirements())
+                    .containsExactly(AggregationRequirement.RAW_BODY);
+            assertThat(resolvers.get(1).aggregationRequirements()).isEmpty();
+            assertThat(objectResolvers.hasCustomConverters()).isFalse();
+        }
+    }
+
     private static RequestHeaders headers(MediaType contentType) {
         return RequestHeaders.builder(HttpMethod.POST, "/").contentType(contentType).build();
     }
 
     private static List<AnnotatedValueResolver> resolvers(String methodName) {
-        final Method method = Arrays.stream(Service.class.getDeclaredMethods())
-                                    .filter(candidate -> candidate.getName().equals(methodName))
-                                    .findFirst().get();
+        return resolvers(methodName, ImmutableList.of());
+    }
+
+    private static List<AnnotatedValueResolver> resolvers(
+            String methodName, List<RequestConverterFunction> converters) {
+        final Method method = serviceMethod(methodName);
         try (DependencyInjector injector = DependencyInjector.ofReflective()) {
             return AnnotatedValueResolver.collectAll(
                     AnnotatedValueResolver.ofServiceMethod(
                             method, ImmutableSet.of("path"),
-                            AnnotatedValueResolver.toRequestObjectResolvers(ImmutableList.of(), method),
+                            AnnotatedValueResolver.toRequestObjectResolvers(converters, method),
                             false, injector, null));
         }
+    }
+
+    private static Method serviceMethod(String methodName) {
+        return Arrays.stream(Service.class.getDeclaredMethods())
+                     .filter(candidate -> candidate.getName().equals(methodName))
+                     .findFirst().get();
     }
 
     private static final class Service {
@@ -163,6 +200,13 @@ class AggregationPlanTest {
         void plainObject(@RequestObject PlainObject object) {}
 
         void customConverter(@RequestConverter(FallthroughConverter.class) HeadersBean bean) {}
+
+        void nestedConverter(@RequestObject ConvertedMemberBean bean) {}
+
+        void beanClassConverter(@RequestObject BeanWithClassConverter bean) {}
+
+        void converterScopes(@RequestConverter(FallthroughConverter.class) HeadersBean converted,
+                             @RequestObject HeadersBean unconverted) {}
     }
 
     static final class HeadersBean {
@@ -190,6 +234,19 @@ class AggregationPlanTest {
     static final class PlainObject {
 
         private String name;
+    }
+
+    static final class ConvertedMemberBean {
+
+        @RequestConverter(FallthroughConverter.class)
+        HeadersBean member;
+    }
+
+    @RequestConverter(FallthroughConverter.class)
+    static final class BeanWithClassConverter {
+
+        @RequestObject
+        HeadersBean member;
     }
 
     public static final class FallthroughConverter implements RequestConverterFunction {

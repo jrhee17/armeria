@@ -190,11 +190,13 @@ final class AnnotatedValueResolver {
     }
 
     /**
-     * Returns a list of {@link RequestObjectResolver} that default request converters are added.
+     * Returns the request object resolvers, including defaults, and tracks whether custom converters
+     * were added.
      */
-    static List<RequestObjectResolver> toRequestObjectResolvers(
+    static RequestObjectResolvers toRequestObjectResolvers(
             List<RequestConverterFunction> converters, Method method) {
         final ImmutableList.Builder<RequestObjectResolver> builder = ImmutableList.builder();
+        boolean hasCustomConverters = !converters.isEmpty();
         // Wrap every converters received from a user with a default object resolver.
         converters.stream().map(RequestObjectResolver::of).forEach(builder::add);
         if (!requestConverterFunctionProviders.isEmpty()) {
@@ -210,12 +212,13 @@ final class AnnotatedValueResolver {
                             provider.createRequestConverterFunction(type, composed);
                     if (func != null) {
                         builder.add(RequestObjectResolver.of(func));
+                        hasCustomConverters = true;
                     }
                 }
             }
         }
         builder.addAll(defaultRequestObjectResolvers);
-        return builder.build();
+        return new RequestObjectResolvers(builder.build(), hasCustomConverters);
     }
 
     /**
@@ -223,7 +226,7 @@ final class AnnotatedValueResolver {
      * {@link Method}, {@code pathParams} and {@code objectResolvers}.
      */
     static List<AnnotatedValueResolver> ofServiceMethod(Method method, Set<String> pathParams,
-                                                        List<RequestObjectResolver> objectResolvers,
+                                                        RequestObjectResolvers objectResolvers,
                                                         boolean useBlockingExecutor,
                                                         DependencyInjector dependencyInjector,
                                                         @Nullable String queryDelimiter) {
@@ -265,7 +268,7 @@ final class AnnotatedValueResolver {
     static List<AnnotatedValueResolver> ofBeanConstructorOrMethod(
             Executable constructorOrMethod,
             Set<String> pathParams,
-            List<RequestObjectResolver> objectResolvers,
+            RequestObjectResolvers objectResolvers,
             DependencyInjector dependencyInjector) {
         return of(constructorOrMethod, pathParams, objectResolvers,
                   false, false, false, dependencyInjector, null);
@@ -277,7 +280,7 @@ final class AnnotatedValueResolver {
      */
     @Nullable
     static AnnotatedValueResolver ofBeanField(Field field, Set<String> pathParams,
-                                              List<RequestObjectResolver> objectResolvers,
+                                              RequestObjectResolvers objectResolvers,
                                               DependencyInjector dependencyInjector) {
         // 'Field' is only used for converting a bean.
         // So we always need to pass 'implicitRequestObjectAnnotation' as false and 'isServiceMethod' as false.
@@ -294,7 +297,7 @@ final class AnnotatedValueResolver {
      * @param isServiceMethod {@code true} if the {@code constructorOrMethod} is a service method.
      */
     private static List<AnnotatedValueResolver> of(Executable constructorOrMethod, Set<String> pathParams,
-                                                   List<RequestObjectResolver> objectResolvers,
+                                                   RequestObjectResolvers objectResolvers,
                                                    boolean implicitRequestObjectAnnotation,
                                                    boolean isServiceMethod,
                                                    boolean useBlockingExecutor,
@@ -454,7 +457,7 @@ final class AnnotatedValueResolver {
      */
     @Nullable
     private static AnnotatedValueResolver of(Parameter parameter, Set<String> pathParams,
-                                             List<RequestObjectResolver> objectResolvers,
+                                             RequestObjectResolvers objectResolvers,
                                              boolean implicitRequestObjectAnnotation,
                                              boolean isServiceMethod,
                                              boolean useBlockingExecutor,
@@ -475,7 +478,7 @@ final class AnnotatedValueResolver {
      * @param type             a type of the given {@link Parameter} or {@link Field}. It is a type of
      *                         the specified {@code typeElement} parameter.
      * @param pathParams       a set of path variables.
-     * @param objectResolvers  a list of {@link RequestObjectResolver} to be evaluated for the objects which
+     * @param objectResolvers  the {@link RequestObjectResolver}s to be evaluated for the objects which
      *                         are annotated with {@link RequestObject} annotation.
      * @param implicitRequestObjectAnnotation {@code true} if an element is always treated like it is annotated
      *                                        with {@link RequestObject} so that conversion is always done.
@@ -489,7 +492,7 @@ final class AnnotatedValueResolver {
     private static AnnotatedValueResolver of(AnnotatedElement annotatedElement,
                                              AnnotatedElement typeElement, Class<?> type,
                                              Set<String> pathParams,
-                                             List<RequestObjectResolver> objectResolvers,
+                                             RequestObjectResolvers objectResolvers,
                                              boolean implicitRequestObjectAnnotation,
                                              boolean isServiceMethod,
                                              boolean useBlockingExecutor,
@@ -623,9 +626,9 @@ final class AnnotatedValueResolver {
         return fileTypes.contains(arg);
     }
 
-    static List<RequestObjectResolver> addToFirstIfExists(List<RequestObjectResolver> resolvers,
-                                                          List<RequestConverter> converters,
-                                                          DependencyInjector dependencyInjector) {
+    static RequestObjectResolvers addToFirstIfExists(RequestObjectResolvers resolvers,
+                                                     List<RequestConverter> converters,
+                                                     DependencyInjector dependencyInjector) {
         if (converters.isEmpty()) {
             return resolvers;
         }
@@ -634,8 +637,8 @@ final class AnnotatedValueResolver {
         converters.forEach(c -> builder.add(RequestObjectResolver.of(
                 AnnotatedObjectFactory.getInstance(c, RequestConverterFunction.class,
                                                    dependencyInjector))));
-        builder.addAll(resolvers);
-        return builder.build();
+        builder.addAll(resolvers.resolvers());
+        return new RequestObjectResolvers(builder.build(), true);
     }
 
     private static boolean isAnnotationPresent(AnnotatedElement element) {
@@ -884,7 +887,7 @@ final class AnnotatedValueResolver {
 
     private static AnnotatedValueResolver ofRequestObject(String name, AnnotatedElement annotatedElement,
                                                           Class<?> type, Set<String> pathParams,
-                                                          List<RequestObjectResolver> objectResolvers,
+                                                          RequestObjectResolvers objectResolvers,
                                                           DependencyInjector dependencyInjector,
                                                           DescriptionInfo description) {
         // To do recursive resolution like a bean inside another bean, the original object resolvers should
@@ -898,7 +901,7 @@ final class AnnotatedValueResolver {
                 .beanFactoryId(beanFactoryId);
         // if the bean factory handles the req, rely on internal resolvers
         // otherwise, if custom/default resolvers will handle the req aggregate the raw body
-        if (objectResolvers.size() > defaultRequestObjectResolvers.size() ||
+        if (objectResolvers.hasCustomConverters() ||
             AnnotatedBeanFactoryRegistry.find(beanFactoryId) == null) {
             builder.aggregation(RAW_BODY);
         }
@@ -1098,11 +1101,11 @@ final class AnnotatedValueResolver {
      * instance.
      */
     private static BiFunction<AnnotatedValueResolver, ResolverContext, Object>
-    resolver(List<RequestObjectResolver> objectResolvers, BeanFactoryId beanFactoryId) {
+    resolver(RequestObjectResolvers objectResolvers, BeanFactoryId beanFactoryId) {
         return (resolver, ctx) -> {
             boolean found = false;
             Object value = null;
-            for (final RequestObjectResolver objectResolver : objectResolvers) {
+            for (final RequestObjectResolver objectResolver : objectResolvers.resolvers()) {
                 try {
                     value = objectResolver.convert(ctx, resolver.elementType(),
                                                    resolver.parameterizedElementType(), beanFactoryId);
@@ -2014,6 +2017,28 @@ final class AnnotatedValueResolver {
 
             throw new IllegalArgumentException(
                     "unknown enum value: " + str + " (expected: " + enumMap.values() + ')');
+        }
+    }
+
+    /**
+     * An immutable resolver chain with explicit metadata for non-default converters.
+     */
+    static final class RequestObjectResolvers {
+
+        private final List<RequestObjectResolver> resolvers;
+        private final boolean hasCustomConverters;
+
+        RequestObjectResolvers(List<RequestObjectResolver> resolvers, boolean hasCustomConverters) {
+            this.resolvers = ImmutableList.copyOf(resolvers);
+            this.hasCustomConverters = hasCustomConverters;
+        }
+
+        List<RequestObjectResolver> resolvers() {
+            return resolvers;
+        }
+
+        boolean hasCustomConverters() {
+            return hasCustomConverters;
         }
     }
 
