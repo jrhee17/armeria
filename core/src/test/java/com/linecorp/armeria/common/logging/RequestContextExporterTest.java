@@ -41,6 +41,17 @@ class RequestContextExporterTest {
             AttributeKey.valueOf(Foo.class, "ATTR3");
 
     @Test
+    void shouldExportTransportRequestIdWhenAssigned() {
+        final ClientRequestContext ctx = ClientRequestContext.of(HttpRequest.of(HttpMethod.GET, "/"));
+        final RequestContextExporter exporter = RequestContextExporter.builder()
+                .builtIn(BuiltInProperty.TRANSPORT_REQUEST_ID).build();
+        assertThat(exporter.export(ctx)).isEmpty();
+
+        ctx.logBuilder().transportRequestId(3);
+        assertThat(exporter.export(ctx)).containsEntry("transport.request_id", "3");
+    }
+
+    @Test
     void shouldNotExportNullValue() {
         final ServiceRequestContext ctx = ServiceRequestContext.of(HttpRequest.of(HttpMethod.GET, "/"));
         ctx.setAttr(ATTR1, "1");
@@ -87,6 +98,7 @@ class RequestContextExporterTest {
                 BuiltInProperty.TOTAL_DURATION_MILLIS.key,
                 BuiltInProperty.SERIALIZATION_FORMAT.key,
                 BuiltInProperty.SESSION_PROTOCOL.key,
+                BuiltInProperty.TRANSPORT_CONNECTION_ID.key,
                 BuiltInProperty.HOST.key,
                 "attrs.attr1");
     }

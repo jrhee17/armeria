@@ -50,6 +50,8 @@ import com.linecorp.armeria.internal.common.util.StringUtil;
 import com.linecorp.armeria.server.HttpService;
 import com.linecorp.armeria.server.ServiceRequestContext;
 
+import io.netty.channel.Channel;
+
 /**
  * A built-in property exported by {@link RequestContextExporter}.
  *
@@ -163,6 +165,29 @@ public enum BuiltInProperty {
      * {@code "req.id"} - the ID of the request.
      */
     REQ_ID("req.id", log -> log.context().id().text()),
+
+    /**
+     * {@code "transport.connection_id"} - the full, local Netty channel ID used by traffic logs.
+     */
+    TRANSPORT_CONNECTION_ID("transport.connection_id", log -> {
+        if (!log.isAvailable(RequestLogProperty.SESSION)) {
+            return null;
+        }
+        final Channel channel = log.channel();
+        return channel != null ? channel.id().asLongText() : null;
+    }),
+
+    /**
+     * {@code "transport.request_id"} - the HTTP/2 stream ID or HTTP/1 request sequence, if assigned.
+     * This is distinct from the request context ID exported as {@code "req.id"}.
+     */
+    TRANSPORT_REQUEST_ID("transport.request_id", log -> {
+        if (!log.isAvailable(RequestLogProperty.TRANSPORT_REQUEST_ID)) {
+            return null;
+        }
+        final int id = log.transportRequestId();
+        return id >= 0 ? Integer.toString(id) : null;
+    }),
     /**
      * {@code "req.root_id"} - the ID of the root service request.
      * {@code null} if {@link RequestContext#root()} returns {@code null}.

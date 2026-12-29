@@ -30,6 +30,7 @@ import com.linecorp.armeria.common.Scheme;
 import com.linecorp.armeria.common.SerializationFormat;
 import com.linecorp.armeria.common.SessionProtocol;
 import com.linecorp.armeria.common.annotation.Nullable;
+import com.linecorp.armeria.common.annotation.UnstableApi;
 import com.linecorp.armeria.common.util.Functions;
 import com.linecorp.armeria.server.HttpService;
 import com.linecorp.armeria.server.Service;
@@ -132,6 +133,17 @@ public interface RequestOnlyLog extends RequestLogAccess {
      */
     @Nullable
     Channel channel();
+
+    /**
+     * Returns the HTTP/2 stream ID or HTTP/1 request sequence assigned by the transport.
+     * This ID is scoped to {@link #channel()} and is distinct from {@link RequestContext#id()}.
+     *
+     * @return the transport request ID, or {@code -1} if none was assigned before the request ended
+     * @throws RequestLogAvailabilityException if the ID has not been assigned and the request is not complete
+     * @see RequestLogProperty#TRANSPORT_REQUEST_ID
+     */
+    @UnstableApi
+    int transportRequestId();
 
     /**
      * Returns the {@link SSLSession} of the connection which handled the {@link Request}.

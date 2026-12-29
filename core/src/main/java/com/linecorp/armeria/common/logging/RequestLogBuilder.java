@@ -98,6 +98,15 @@ public interface RequestLogBuilder extends RequestLogAccess {
                  @Nullable ClientConnectionTimings connectionTimings);
 
     /**
+     * Sets the HTTP/2 stream ID or HTTP/1 request sequence assigned by the transport.
+     * The first value wins. Specify {@code -1} if no transport request ID was assigned.
+     *
+     * @see RequestLogProperty#TRANSPORT_REQUEST_ID
+     */
+    @UnstableApi
+    void transportRequestId(int transportRequestId);
+
+    /**
      * Sets the {@link SerializationFormat}.
      */
     void serializationFormat(SerializationFormat serializationFormat);

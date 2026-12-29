@@ -82,6 +82,33 @@ class DefaultRequestLogTest {
     }
 
     @Test
+    void transportRequestIdBecomesAvailableWhenAssigned() {
+        when(ctx.eventLoop()).thenReturn(ContextAwareEventLoop.of(ctx, ImmediateEventLoop.INSTANCE));
+        final CompletableFuture<RequestLog> assigned =
+                log.whenAvailable(RequestLogProperty.TRANSPORT_REQUEST_ID);
+        log.session(channel, SessionProtocol.H2C, null, null);
+        assertThat(log.isAvailable(RequestLogProperty.TRANSPORT_REQUEST_ID)).isFalse();
+        assertThat(assigned).isNotDone();
+        assertThatThrownBy(log::transportRequestId).isInstanceOf(RequestLogAvailabilityException.class);
+
+        log.transportRequestId(3);
+        assertThat(assigned.join().transportRequestId()).isEqualTo(3);
+        log.transportRequestId(5);
+        assertThat(log.transportRequestId()).isEqualTo(3);
+    }
+
+    @Test
+    void transportRequestIdIsUnassignedIfTheRequestNeverReachedTheTransport() {
+        when(ctx.sessionProtocol()).thenReturn(SessionProtocol.H2C);
+        when(ctx.method()).thenReturn(HttpMethod.GET);
+        log.endRequest(new AnticipatedException());
+        log.endResponse();
+        assertThat(log.isAvailable(RequestLogProperty.TRANSPORT_REQUEST_ID)).isTrue();
+        assertThat(log.transportRequestId()).isEqualTo(-1);
+        assertThat(log.ensureComplete().transportRequestId()).isEqualTo(-1);
+    }
+
+    @Test
     void endRequestSuccess() {
         when(ctx.sessionProtocol()).thenReturn(SessionProtocol.H2C);
         when(ctx.method()).thenReturn(HttpMethod.GET);
@@ -194,6 +221,13 @@ class DefaultRequestLogTest {
         firstChild.session(channel, SessionProtocol.H2C, null, null);
         assertThat(log.channel()).isSameAs(channel);
         assertThat(log.sessionProtocol()).isSameAs(SessionProtocol.H2C);
+
+        lastChild.transportRequestId(5);
+        assertThat(log.isAvailable(RequestLogProperty.TRANSPORT_REQUEST_ID)).isFalse();
+        firstChild.transportRequestId(3);
+        assertThat(log.transportRequestId()).isEqualTo(3);
+        assertThat(firstChild.transportRequestId()).isEqualTo(3);
+        assertThat(lastChild.transportRequestId()).isEqualTo(5);
 
         lastChild.serializationFormat(SerializationFormat.UNKNOWN);
         assertThatThrownBy(() -> log.scheme())

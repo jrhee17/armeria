@@ -482,6 +482,7 @@ final class HttpServerHandler extends ChannelInboundHandlerAdapter implements Ht
                 req.requestStartTimeNanos(), req.requestStartTimeMicros(), serviceCfg.contextHook());
 
         HttpResponse res;
+        reqCtx.logBuilder().transportRequestId(protocol.isMultiplex() ? req.streamId() : req.id());
         req.init(reqCtx);
         final CompletableFuture<Void> whenAggregated = req.whenAggregated();
         if (whenAggregated != null) {

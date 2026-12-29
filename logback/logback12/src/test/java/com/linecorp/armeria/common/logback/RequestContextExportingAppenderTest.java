@@ -336,7 +336,8 @@ class RequestContextExportingAppenderTest {
                            .containsKey("req.id")
                            .containsKey("req.root_id")
                            .containsKey("req.start_time_millis")
-                           .hasSize(20);
+                           .containsKey("transport.connection_id")
+                           .hasSize(21);
         }
     }
 
@@ -394,7 +395,8 @@ class RequestContextExportingAppenderTest {
                            .containsKey("total_duration_millis")
                            .containsKey("req.id")
                            .containsKey("req.root_id")
-                           .hasSize(37);
+                           .containsKey("transport.connection_id")
+                           .hasSize(38);
         }
     }
 
@@ -473,7 +475,8 @@ class RequestContextExportingAppenderTest {
                            .containsKey("res.duration_millis")
                            .containsKey("total_duration_nanos")
                            .containsKey("total_duration_millis")
-                           .hasSize(43);
+                           .containsKey("transport.connection_id")
+                           .hasSize(44);
         }
     }
 
@@ -549,7 +552,8 @@ class RequestContextExportingAppenderTest {
                            .containsEntry("tls.cipher", "some-cipher")
                            .containsKey("req.id")
                            .containsKey("req.start_time_millis")
-                           .hasSize(19);
+                           .containsKey("transport.connection_id")
+                           .hasSize(20);
         }
     }
 
@@ -628,7 +632,8 @@ class RequestContextExportingAppenderTest {
                            .containsKey("total_duration_nanos")
                            .containsKey("total_duration_millis")
                            .containsEntry("authenticated.user", "auth_user")
-                           .hasSize(41);
+                           .containsKey("transport.connection_id")
+                           .hasSize(42);
         }
     }
 

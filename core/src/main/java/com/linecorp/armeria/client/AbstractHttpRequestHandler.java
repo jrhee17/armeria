@@ -187,6 +187,9 @@ abstract class AbstractHttpRequestHandler implements ChannelFutureListener {
         }
 
         this.session = session;
+        final SessionProtocol protocol = session.protocol();
+        assert protocol != null;
+        logBuilder.transportRequestId(protocol.isMultiplex() ? streamId() : id);
         originalRes.setStreamId(streamId());
         responseWrapper = responseDecoder.addResponse(this, id, originalRes, ctx, ch.eventLoop());
 

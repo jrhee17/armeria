@@ -44,6 +44,11 @@ public enum RequestLogProperty {
     SESSION(true),
 
     /**
+     * {@link RequestLog#transportRequestId()}.
+     */
+    TRANSPORT_REQUEST_ID(true),
+
+    /**
      * {@link RequestLog#scheme()}.
      */
     SCHEME(true),

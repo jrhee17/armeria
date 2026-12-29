@@ -45,6 +45,7 @@ import static com.linecorp.armeria.common.logging.RequestLogProperty.RESPONSE_ST
 import static com.linecorp.armeria.common.logging.RequestLogProperty.RESPONSE_TRAILERS;
 import static com.linecorp.armeria.common.logging.RequestLogProperty.SCHEME;
 import static com.linecorp.armeria.common.logging.RequestLogProperty.SESSION;
+import static com.linecorp.armeria.common.logging.RequestLogProperty.TRANSPORT_REQUEST_ID;
 import static java.util.Objects.requireNonNull;
 
 import java.util.ArrayList;
@@ -169,6 +170,7 @@ final class DefaultRequestLog implements RequestLog, RequestLogBuilder {
 
     @Nullable
     private Channel channel;
+    private int transportRequestId = -1;
     @Nullable
     private SSLSession sslSession;
     @Nullable
@@ -622,6 +624,9 @@ final class DefaultRequestLog implements RequestLog, RequestLogBuilder {
                 case SESSION:
                     session(log.channel(), log.sessionProtocol(), log.sslSession(), log.connectionTimings());
                     break;
+                case TRANSPORT_REQUEST_ID:
+                    transportRequestId(log.transportRequestId());
+                    break;
                 case SCHEME:
                     serializationFormat(log.scheme().serializationFormat());
                     break;
@@ -851,6 +856,23 @@ final class DefaultRequestLog implements RequestLog, RequestLogBuilder {
     public Channel channel() {
         ensureAvailable(SESSION);
         return channel;
+    }
+
+    @Override
+    public void transportRequestId(int transportRequestId) {
+        if (isAvailable(TRANSPORT_REQUEST_ID)) {
+            return;
+        }
+        checkArgument(transportRequestId >= -1,
+                      "transportRequestId: %s (expected: >= -1)", transportRequestId);
+        this.transportRequestId = transportRequestId;
+        updateFlags(TRANSPORT_REQUEST_ID);
+    }
+
+    @Override
+    public int transportRequestId() {
+        ensureAvailable(TRANSPORT_REQUEST_ID);
+        return transportRequestId;
     }
 
     @Nullable
@@ -1822,6 +1844,11 @@ final class DefaultRequestLog implements RequestLog, RequestLogBuilder {
         @Override
         public Channel channel() {
             return channel;
+        }
+
+        @Override
+        public int transportRequestId() {
+            return transportRequestId;
         }
 
         @Nullable
