@@ -16,6 +16,9 @@
 
 package com.linecorp.armeria.internal.common;
 
+import com.linecorp.armeria.common.logging.TrafficLogEvent;
+import com.linecorp.armeria.common.logging.TrafficLogger;
+
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelPromise;
@@ -27,11 +30,13 @@ import io.netty.handler.logging.LoggingHandler;
  */
 public final class TrafficLoggingHandler extends LoggingHandler {
 
-    public static final TrafficLoggingHandler SERVER = new TrafficLoggingHandler(true);
-    public static final TrafficLoggingHandler CLIENT = new TrafficLoggingHandler(false);
+    private final boolean server;
+    private final TrafficLogDispatcher dispatcher;
 
-    private TrafficLoggingHandler(boolean server) {
+    public TrafficLoggingHandler(boolean server, TrafficLogger trafficLogger) {
         super("com.linecorp.armeria.logging.traffic." + (server ? "server" : "client"), LogLevel.TRACE);
+        this.server = server;
+        dispatcher = new TrafficLogDispatcher(trafficLogger);
     }
 
     @Override
@@ -50,11 +55,28 @@ public final class TrafficLoggingHandler extends LoggingHandler {
     }
 
     @Override
+    public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
+        if (msg instanceof ByteBuf) {
+            logBytes(ctx, (ByteBuf) msg, server);
+            ctx.fireChannelRead(msg);
+        } else {
+            super.channelRead(ctx, msg);
+        }
+    }
+
+    @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-        if (msg instanceof ByteBuf && !((ByteBuf) msg).isReadable()) {
+        if (msg instanceof ByteBuf) {
+            logBytes(ctx, (ByteBuf) msg, !server);
             ctx.write(msg, promise);
         } else {
             super.write(ctx, msg, promise);
+        }
+    }
+
+    private void logBytes(ChannelHandlerContext ctx, ByteBuf data, boolean request) {
+        if (!dispatcher.isNoop()) {
+            dispatcher.log(new TrafficLogEvent.RawHttp(ctx.channel(), server, data), request);
         }
     }
 }

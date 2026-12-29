@@ -39,6 +39,7 @@ import com.linecorp.armeria.common.DependencyInjector;
 import com.linecorp.armeria.common.Http1HeaderNaming;
 import com.linecorp.armeria.common.RequestId;
 import com.linecorp.armeria.common.annotation.Nullable;
+import com.linecorp.armeria.common.logging.TrafficLogger;
 import com.linecorp.armeria.common.util.BlockingTaskExecutor;
 import com.linecorp.armeria.common.util.EventLoopGroups;
 
@@ -128,6 +129,7 @@ final class DefaultServerConfig implements ServerConfig {
     private final boolean enableDateHeader;
     private final ServerErrorHandler errorHandler;
     private final Http1HeaderNaming http1HeaderNaming;
+    private final TrafficLogger trafficLogger;
     private final DependencyInjector dependencyInjector;
     private final Function<String, String> absoluteUriTransformer;
     private final long unloggedExceptionsReportIntervalMillis;
@@ -166,7 +168,7 @@ final class DefaultServerConfig implements ServerConfig {
             boolean enableServerHeader, boolean enableDateHeader,
             ServerErrorHandler errorHandler,
             @Nullable DefaultServerTlsProvider serverTlsProvider,
-            Http1HeaderNaming http1HeaderNaming,
+            Http1HeaderNaming http1HeaderNaming, TrafficLogger trafficLogger,
             DependencyInjector dependencyInjector,
             Function<? super String, String> absoluteUriTransformer,
             long unloggedExceptionsReportIntervalMillis,
@@ -284,6 +286,7 @@ final class DefaultServerConfig implements ServerConfig {
         this.errorHandler = requireNonNull(errorHandler, "errorHandler");
         this.serverTlsProvider = serverTlsProvider;
         this.http1HeaderNaming = requireNonNull(http1HeaderNaming, "http1HeaderNaming");
+        this.trafficLogger = requireNonNull(trafficLogger, "trafficLogger");
         this.dependencyInjector = requireNonNull(dependencyInjector, "dependencyInjector");
         @SuppressWarnings("unchecked")
         final Function<String, String> castAbsoluteUriTransformer =
@@ -729,6 +732,11 @@ final class DefaultServerConfig implements ServerConfig {
     @Override
     public Http1HeaderNaming http1HeaderNaming() {
         return http1HeaderNaming;
+    }
+
+    @Override
+    public TrafficLogger trafficLogger() {
+        return trafficLogger;
     }
 
     @Override

@@ -59,6 +59,7 @@ import com.linecorp.armeria.internal.common.ArmeriaHttp2HeadersDecoder;
 import com.linecorp.armeria.internal.common.ArmeriaHttpUtil;
 import com.linecorp.armeria.internal.common.CancellationScheduler;
 import com.linecorp.armeria.internal.common.ReadSuppressingHandler;
+import com.linecorp.armeria.internal.common.TrafficHttp2FrameLogger;
 import com.linecorp.armeria.internal.common.TrafficLoggingHandler;
 import com.linecorp.armeria.internal.common.util.ChannelUtil;
 
@@ -107,7 +108,6 @@ import io.netty.handler.codec.http2.Http2InboundFrameLogger;
 import io.netty.handler.codec.http2.Http2OutboundFrameLogger;
 import io.netty.handler.codec.http2.Http2Settings;
 import io.netty.handler.flush.FlushConsolidationHandler;
-import io.netty.handler.logging.LogLevel;
 import io.netty.handler.proxy.ProxyConnectException;
 import io.netty.handler.ssl.ApplicationProtocolNames;
 import io.netty.handler.ssl.SslContext;
@@ -120,8 +120,8 @@ final class HttpClientPipelineConfigurator extends ChannelDuplexHandler {
 
     private static final Logger logger = LoggerFactory.getLogger(HttpClientPipelineConfigurator.class);
 
-    private static final Http2FrameLogger frameLogger =
-            new Http2FrameLogger(LogLevel.TRACE, "com.linecorp.armeria.logging.traffic.client.http2");
+    private final Http2FrameLogger frameLogger;
+    private final TrafficLoggingHandler trafficLoggingHandler;
 
     /**
      * The maximum allowed content length of an HTTP/1 to 2 upgrade response.
@@ -156,6 +156,8 @@ final class HttpClientPipelineConfigurator extends ChannelDuplexHandler {
                                    boolean webSocket, HttpPreference httpPreference,
                                    @Nullable SslContext sslCtx) {
         this.clientFactory = clientFactory;
+        frameLogger = new TrafficHttp2FrameLogger(false, clientFactory.options().trafficLogger());
+        trafficLoggingHandler = new TrafficLoggingHandler(false, clientFactory.options().trafficLogger());
         this.webSocket = webSocket;
         this.httpPreference = httpPreference;
 
@@ -224,7 +226,7 @@ final class HttpClientPipelineConfigurator extends ChannelDuplexHandler {
         final ClientConnectionTimingsBuilder timingsBuilder = ch.attr(TIMINGS_BUILDER_KEY).get();
         final SslHandler sslHandler = new ClientSslHandler(sslEngine, timingsBuilder);
         p.addLast(sslHandler);
-        p.addLast(TrafficLoggingHandler.CLIENT);
+        p.addLast(trafficLoggingHandler);
         p.addLast(new ChannelInboundHandlerAdapter() {
             @Nullable
             private Boolean handshakeFailed;
@@ -366,7 +368,7 @@ final class HttpClientPipelineConfigurator extends ChannelDuplexHandler {
     // refer https://http2.github.io/http2-spec/#discover-http
     private void configureAsHttp(Channel ch, ChannelPromise connectionPromise) {
         final ChannelPipeline pipeline = ch.pipeline();
-        pipeline.addLast(TrafficLoggingHandler.CLIENT);
+        pipeline.addLast(trafficLoggingHandler);
 
         if (attemptHttp2()) {
             configureHttp2Codec(ch, pipeline::addLast);
@@ -779,7 +781,7 @@ final class HttpClientPipelineConfigurator extends ChannelDuplexHandler {
                       .build();
     }
 
-    private static Http2ConnectionEncoder encoder(Http2Connection connection) {
+    private Http2ConnectionEncoder encoder(Http2Connection connection) {
         Http2FrameWriter writer = new DefaultHttp2FrameWriter();
         writer = new Http2OutboundFrameLogger(writer, frameLogger);
         return new DefaultHttp2ConnectionEncoder(connection, writer);

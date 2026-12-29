@@ -39,6 +39,7 @@ import com.linecorp.armeria.common.SessionProtocol;
 import com.linecorp.armeria.common.TlsKeyPair;
 import com.linecorp.armeria.common.TlsProvider;
 import com.linecorp.armeria.common.annotation.UnstableApi;
+import com.linecorp.armeria.common.logging.TrafficLogger;
 import com.linecorp.armeria.common.outlier.OutlierDetection;
 import com.linecorp.armeria.common.util.AbstractOptions;
 import com.linecorp.armeria.common.util.TlsEngineType;
@@ -363,6 +364,13 @@ public final class ClientFactoryOptions
      */
     public static final ClientFactoryOption<Http1HeaderNaming> HTTP1_HEADER_NAMING =
             ClientFactoryOption.define("HTTP1_HEADER_NAMING", Http1HeaderNaming.ofDefault());
+
+    /**
+     * The callback which consumes raw HTTP chunks and HTTP/2 frame events.
+     */
+    @UnstableApi
+    public static final ClientFactoryOption<TrafficLogger> TRAFFIC_LOGGER =
+            ClientFactoryOption.define("TRAFFIC_LOGGER", TrafficLogger.always());
 
     /**
      * The {@link ChannelOption}s of the sockets created by the {@link ClientFactory}.
@@ -746,6 +754,14 @@ public final class ClientFactoryOptions
      */
     public Http1HeaderNaming http1HeaderNaming() {
         return get(HTTP1_HEADER_NAMING);
+    }
+
+    /**
+     * Returns the callback which consumes raw HTTP chunks and HTTP/2 frame events.
+     */
+    @UnstableApi
+    public TrafficLogger trafficLogger() {
+        return get(TRAFFIC_LOGGER);
     }
 
     /**

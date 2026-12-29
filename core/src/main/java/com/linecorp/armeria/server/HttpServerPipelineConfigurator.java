@@ -56,6 +56,7 @@ import com.linecorp.armeria.internal.common.ArmeriaHttpUtil;
 import com.linecorp.armeria.internal.common.KeepAliveHandler;
 import com.linecorp.armeria.internal.common.NoopKeepAliveHandler;
 import com.linecorp.armeria.internal.common.ReadSuppressingHandler;
+import com.linecorp.armeria.internal.common.TrafficHttp2FrameLogger;
 import com.linecorp.armeria.internal.common.TrafficLoggingHandler;
 import com.linecorp.armeria.internal.common.util.CertificateUtil;
 import com.linecorp.armeria.internal.common.util.ChannelUtil;
@@ -97,7 +98,6 @@ import io.netty.handler.codec.http2.Http2LocalFlowController;
 import io.netty.handler.codec.http2.Http2OutboundFrameLogger;
 import io.netty.handler.codec.http2.Http2Settings;
 import io.netty.handler.flush.FlushConsolidationHandler;
-import io.netty.handler.logging.LogLevel;
 import io.netty.handler.ssl.ApplicationProtocolNames;
 import io.netty.handler.ssl.ApplicationProtocolNegotiationHandler;
 import io.netty.handler.ssl.SslHandler;
@@ -127,8 +127,8 @@ final class HttpServerPipelineConfigurator extends ChannelInitializer<Channel> {
             (byte) 0x51, (byte) 0x55, (byte) 0x49, (byte) 0x54, (byte) 0x0A
     };
 
-    private static final Http2FrameLogger frameLogger =
-            new Http2FrameLogger(LogLevel.TRACE, "com.linecorp.armeria.logging.traffic.server.http2");
+    private final Http2FrameLogger frameLogger;
+    private final TrafficLoggingHandler trafficLoggingHandler;
 
     private final ServerPort port;
     private final UpdatableServerConfig config;
@@ -142,6 +142,8 @@ final class HttpServerPipelineConfigurator extends ChannelInitializer<Channel> {
                                    GracefulShutdownSupport gracefulShutdownSupport,
                                    boolean hasWebSocketService) {
         this.config = config;
+        frameLogger = new TrafficHttp2FrameLogger(true, config.trafficLogger());
+        trafficLoggingHandler = new TrafficLoggingHandler(true, config.trafficLogger());
         this.port = requireNonNull(port, "port");
         this.gracefulShutdownSupport = requireNonNull(gracefulShutdownSupport, "gracefulShutdownSupport");
         this.hasWebSocketService = hasWebSocketService;
@@ -231,7 +233,7 @@ final class HttpServerPipelineConfigurator extends ChannelInitializer<Channel> {
         final ServerHttp1ObjectEncoder responseEncoder = new ServerHttp1ObjectEncoder(
                 ch, H1C, keepAliveHandler, config.http1HeaderNaming()
         );
-        p.addLast(TrafficLoggingHandler.SERVER);
+        p.addLast(trafficLoggingHandler);
         final HttpServerHandler httpServerHandler = new HttpServerHandler(config, ch,
                                                                           gracefulShutdownSupport,
                                                                           responseEncoder,
@@ -252,7 +254,7 @@ final class HttpServerPipelineConfigurator extends ChannelInitializer<Channel> {
                                                    proxiedAddresses, p,
                                                    Flags.defaultMaxClientHelloLength(),
                                                    config.idleTimeoutMillis()));
-        p.addLast(TrafficLoggingHandler.SERVER);
+        p.addLast(trafficLoggingHandler);
         p.addLast(new Http2OrHttpHandler());
     }
 
@@ -282,7 +284,7 @@ final class HttpServerPipelineConfigurator extends ChannelInitializer<Channel> {
                 .setHeadersFactory(ArmeriaHttpHeadersFactory.INSTANCE);
     }
 
-    private static Http2ConnectionEncoder encoder(Http2Connection connection) {
+    private Http2ConnectionEncoder encoder(Http2Connection connection) {
         Http2FrameWriter writer = new DefaultHttp2FrameWriter();
         writer = new Http2OutboundFrameLogger(writer, frameLogger);
         return new DefaultHttp2ConnectionEncoder(connection, writer);

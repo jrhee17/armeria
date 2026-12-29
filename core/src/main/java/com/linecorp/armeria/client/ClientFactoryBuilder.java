@@ -66,6 +66,7 @@ import com.linecorp.armeria.common.TlsProvider;
 import com.linecorp.armeria.common.TlsSetters;
 import com.linecorp.armeria.common.annotation.Nullable;
 import com.linecorp.armeria.common.annotation.UnstableApi;
+import com.linecorp.armeria.common.logging.TrafficLogger;
 import com.linecorp.armeria.common.outlier.OutlierDetection;
 import com.linecorp.armeria.common.util.EventLoopGroups;
 import com.linecorp.armeria.common.util.TlsEngineType;
@@ -1070,6 +1071,19 @@ public final class ClientFactoryBuilder implements TlsSetters {
     public ClientFactoryBuilder http1HeaderNaming(Http1HeaderNaming http1HeaderNaming) {
         requireNonNull(http1HeaderNaming, "http1HeaderNaming");
         option(ClientFactoryOptions.HTTP1_HEADER_NAMING, http1HeaderNaming);
+        return this;
+    }
+
+    /**
+     * Sets the callback which consumes raw HTTP chunks and structured HTTP/2 frame events.
+     * The default callback logs at TRACE through SLF4J. Custom callbacks receive events independently
+     * of SLF4J levels and control their own selection and formatting. They must be thread-safe and
+     * non-blocking. Byte payloads must be consumed or copied before the callback returns.
+     */
+    @UnstableApi
+    public ClientFactoryBuilder trafficLogger(TrafficLogger trafficLogger) {
+        option(ClientFactoryOptions.TRAFFIC_LOGGER,
+               requireNonNull(trafficLogger, "trafficLogger"));
         return this;
     }
 

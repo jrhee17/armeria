@@ -32,6 +32,7 @@ import com.linecorp.armeria.common.DependencyInjector;
 import com.linecorp.armeria.common.Http1HeaderNaming;
 import com.linecorp.armeria.common.RequestId;
 import com.linecorp.armeria.common.annotation.Nullable;
+import com.linecorp.armeria.common.logging.TrafficLogger;
 import com.linecorp.armeria.common.util.BlockingTaskExecutor;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -322,6 +323,11 @@ final class UpdatableServerConfig implements ServerConfig {
     @Override
     public Http1HeaderNaming http1HeaderNaming() {
         return delegate.http1HeaderNaming();
+    }
+
+    @Override
+    public TrafficLogger trafficLogger() {
+        return delegate.trafficLogger();
     }
 
     @Override

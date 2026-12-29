@@ -94,6 +94,7 @@ import com.linecorp.armeria.common.TlsSetters;
 import com.linecorp.armeria.common.annotation.Nullable;
 import com.linecorp.armeria.common.annotation.UnstableApi;
 import com.linecorp.armeria.common.logging.RequestOnlyLog;
+import com.linecorp.armeria.common.logging.TrafficLogger;
 import com.linecorp.armeria.common.metric.MeterIdPrefix;
 import com.linecorp.armeria.common.util.BlockingTaskExecutor;
 import com.linecorp.armeria.common.util.DomainSocketAddress;
@@ -242,6 +243,7 @@ public final class ServerBuilder implements ConnectionLevelSetters, TlsSetters,
     private boolean enableServerHeader = true;
     private boolean enableDateHeader = true;
     private Http1HeaderNaming http1HeaderNaming = Http1HeaderNaming.ofDefault();
+    private TrafficLogger trafficLogger = TrafficLogger.always();
     @Nullable
     private DependencyInjector dependencyInjector;
     private Function<? super String, String> absoluteUriTransformer = Function.identity();
@@ -2514,6 +2516,18 @@ public final class ServerBuilder implements ConnectionLevelSetters, TlsSetters,
     }
 
     /**
+     * Sets the callback which consumes raw HTTP chunks and structured HTTP/2 frame events.
+     * The default callback logs at TRACE through SLF4J. Custom callbacks receive events independently
+     * of SLF4J levels and control their own selection and formatting. They must be thread-safe and
+     * non-blocking. Byte payloads must be consumed or copied before the callback returns.
+     */
+    @UnstableApi
+    public ServerBuilder trafficLogger(TrafficLogger trafficLogger) {
+        this.trafficLogger = requireNonNull(trafficLogger, "trafficLogger");
+        return this;
+    }
+
+    /**
      * Sets the interval between reporting exceptions which is not logged
      * by any decorators or services such as {@link LoggingService}.
      * @param unhandledExceptionsReportInterval the interval between reports,
@@ -2718,7 +2732,7 @@ public final class ServerBuilder implements ConnectionLevelSetters, TlsSetters,
                 childChannelPipelineCustomizer,
                 clientAddressSources, clientAddressTrustedProxyFilter, clientAddressFilter, clientAddressMapper,
                 enableServerHeader, enableDateHeader, errorHandler, serverTlsProvider,
-                http1HeaderNaming, dependencyInjector, absoluteUriTransformer,
+                http1HeaderNaming, trafficLogger, dependencyInjector, absoluteUriTransformer,
                 unloggedExceptionsReportIntervalMillis, ImmutableList.copyOf(shutdownSupports),
                 bossGroupFactory, new DefaultConnectionAcceptor(connectionAcceptor));
     }

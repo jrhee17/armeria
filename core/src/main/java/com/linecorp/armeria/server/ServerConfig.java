@@ -31,6 +31,7 @@ import com.linecorp.armeria.common.Http1HeaderNaming;
 import com.linecorp.armeria.common.Request;
 import com.linecorp.armeria.common.RequestId;
 import com.linecorp.armeria.common.annotation.UnstableApi;
+import com.linecorp.armeria.common.logging.TrafficLogger;
 import com.linecorp.armeria.common.util.BlockingTaskExecutor;
 
 import io.micrometer.core.instrument.MeterRegistry;
@@ -367,6 +368,12 @@ public interface ServerConfig {
      * supports case-sensitive HTTP/1 headers.
      */
     Http1HeaderNaming http1HeaderNaming();
+
+    /**
+     * Returns the callback which consumes raw HTTP chunks and HTTP/2 frame events.
+     */
+    @UnstableApi
+    TrafficLogger trafficLogger();
 
     /**
      * Returns the {@link DependencyInjector} that injects dependencies in annotations.
