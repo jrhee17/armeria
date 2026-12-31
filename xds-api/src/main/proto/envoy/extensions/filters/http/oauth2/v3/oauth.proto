@@ -7,6 +7,7 @@ import "envoy/config/core/v3/http_uri.proto";
 import "envoy/config/route/v3/route_components.proto";
 import "envoy/extensions/transport_sockets/tls/v3/secret.proto";
 import "envoy/type/matcher/v3/path.proto";
+import "armeria/xds/oauth2/oauth2_extensions.proto";
 
 import "google/protobuf/duration.proto";
 import "google/protobuf/wrappers.proto";
@@ -126,9 +127,10 @@ message OAuth2Credentials {
   // The client_id to be used in the authorize calls. This value will be URL encoded when sent to the OAuth server.
   string client_id = 1 [(validate.rules).string = {min_len: 1}];
 
-  // The secret used to retrieve the access token. This value will be URL encoded when sent to the OAuth server.
-  transport_sockets.tls.v3.SdsSecretConfig token_secret = 2
-      [(validate.rules).message = {required: true}];
+  // The secret used to retrieve the access token. This value will be URL encoded
+  // when sent to the OAuth server. Required unless OAuth2Config.auth_type is NONE.
+  // Resolve through a standard named static or SDS generic secret.
+  transport_sockets.tls.v3.SdsSecretConfig token_secret = 2;
 
   // Configures how the secret token should be created.
   oneof token_formation {
@@ -159,16 +161,25 @@ message OAuth2Config {
 
     // The ``client_id`` and ``client_secret`` will be sent using HTTP Basic authentication scheme.
     BASIC_AUTH = 1;
+
+    // Armeria extension. A public client sends client_id without a client secret.
+    // The authorization-code flow must use PKCE S256. token_secret must not be
+    // configured. Stock Envoy does not support this value.
+    NONE = 1000;
   }
 
   // Endpoint on the authorization server to retrieve the access token from.
+  // Armeria extension: may be omitted when oidc supplies issuer discovery.
+  // An explicit endpoint takes precedence over the discovered endpoint.
   config.core.v3.HttpUri token_endpoint = 1;
 
   // Specifies the retry policy for requests to the OAuth server. If not specified, then no retries will be performed.
   config.core.v3.RetryPolicy retry_policy = 18;
 
   // The endpoint redirect to for authorization in response to unauthorized requests.
-  string authorization_endpoint = 2 [(validate.rules).string = {min_len: 1}];
+  // Armeria extension: may be omitted when oidc supplies issuer discovery.
+  // An explicit endpoint takes precedence over the discovered endpoint.
+  string authorization_endpoint = 2 [(validate.rules).string = {min_len: 1, ignore_empty: true}];
 
   // The endpoint at the authorization server to request the user be logged out of the Authorization server.
   // This field is optional and should be set only if openid is in the auth_scopes and the authorization server
@@ -193,7 +204,9 @@ message OAuth2Config {
       [(validate.rules).message = {required: true}];
 
   // The path to sign a user out, clearing their credential cookies.
-  type.matcher.v3.PathMatcher signout_path = 6 [(validate.rules).message = {required: true}];
+  // Armeria extension: optional when using the extensions below; omission disables
+  // the local sign-out handler. A configured matcher must always be honored.
+  type.matcher.v3.PathMatcher signout_path = 6;
 
   // Forward the OAuth token as a Bearer to upstream web service.
   bool forward_bearer_token = 7;
@@ -283,6 +296,25 @@ message OAuth2Config {
   // This option should only be used in secure environments where token encryption is not required.
   // Default is false (tokens are encrypted).
   bool disable_token_encryption = 26;
+
+  // Armeria extensions use high field numbers to leave upstream's field range
+  // available. These settings require explicit support in the consuming proxy;
+  // stock Envoy must not be assumed to enforce them.
+
+  // Discover provider metadata and verify OIDC ID tokens. Explicit authorization
+  // and token endpoints override discovery; omitted endpoints are discovered.
+  armeria.xds.oauth2.OidcConfig oidc = 1000;
+
+  // Store preauthentication state in a protected cookie per login flow.
+  // When present, the authorization parameter state is an opaque random CSRF
+  // value that also selects the cookie; the return URL stays inside the cookie.
+  // Omit to retain the standard Envoy preauthentication cookie and state layout.
+  armeria.xds.oauth2.PreauthConfig preauth = 1001;
+
+  // Store selected claims and an idle deadline in a protected session metadata
+  // cookie, and map those claims to upstream request headers. Omit to retain the
+  // standard token-expiry and refresh behavior without a custom session cookie.
+  armeria.xds.oauth2.CookieSessionConfig cookie_session = 1002;
 }
 
 // Filter config.

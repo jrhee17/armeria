@@ -1,0 +1,100 @@
+syntax = "proto3";
+
+package armeria.xds.oauth2;
+
+option java_package = "com.linecorp.armeria.xds.oauth2";
+option java_outer_classname = "OAuth2ExtensionsProto";
+option java_multiple_files = true;
+
+import "envoy/config/core/v3/http_uri.proto";
+import "google/protobuf/duration.proto";
+import "validate/validate.proto";
+
+// OIDC extensions to the envoy.filters.http.oauth2 filter. These messages define
+// configuration only; their presence does not imply runtime filter support.
+message OidcConfig {
+  // HTTP settings for issuer discovery. uri is the trusted HTTPS issuer identifier,
+  // also used for exact ID-token issuer comparison, not the discovery-document URL.
+  // Derive the well-known discovery URL from uri and fetch it using the configured
+  // cluster and timeout. Obtain the signing-key endpoint from that document,
+  // never from an untrusted token's issuer. Require the openid scope.
+  // Cache discovery metadata and JWKS independently using HTTP caching rules.
+  // Explicit OAuth2 authorization/token endpoints override discovered endpoints.
+  // Verify the ID-token signature, issuer, audience, expiry and per-login nonce.
+  // On refresh, preserve issuer and subject; a new ID token and nonce are optional.
+  envoy.config.core.v3.HttpUri http_uri = 1 [(validate.rules).message = {required: true}];
+}
+
+// Selects a custom preauthentication cookie and state layout. Generate a fresh,
+// unpredictable, URL- and cookie-name-safe state value for each login attempt.
+// This opaque value is both the CSRF token and the identifier used to select the
+// cookie; no separate flow_id is needed. Keep the original return path/query in
+// the protected cookie rather than encoding it in state.
+message PreauthConfig {
+  // Cookie base name. Defaults to _oidc_preauth. Always append .<state>, so
+  // overlapping login attempts retain separate preauth data. For example, state=S
+  // selects _oidc_preauth.S with the default name. Cookie contents include the
+  // CSRF value, OIDC nonce, PKCE verifier, local return path/query and an
+  // authenticated expiry. Protect the entire payload with authenticated encryption.
+  // On callback, authenticate/decrypt the cookie and compare the returned state
+  // with the CSRF value saved inside it.
+  string cookie_name = 1
+      [(validate.rules).string = {well_known_regex: HTTP_HEADER_NAME, ignore_empty: true}];
+
+  // Defaults to 300s. Use both as browser Max-Age and to generate an authenticated
+  // expiry inside the cookie. Check the embedded expiry before code exchange.
+  // The consuming proxy must require a whole number of seconds.
+  google.protobuf.Duration timeout = 3 [(validate.rules).duration = {gte: {seconds: 1}}];
+}
+
+message CookieSessionConfig {
+  // Protected session metadata cookie name. Defaults to _oidc_metadata. Retain mapped
+  // claims, issuer/subject, original nonce and necessary session bookkeeping.
+  // This cookie needs its own integrity protection and must belong to the same
+  // authenticated session as the OAuth cookies. It does not replace refresh-token
+  // storage. Envoy's existing HMAC does not automatically authenticate this cookie.
+  string cookie_name = 1
+      [(validate.rules).string = {well_known_regex: HTTP_HEADER_NAME, ignore_empty: true}];
+
+  // Sliding idle timeout, renewed only on authenticated activity. Defaults to
+  // 28800s when this message is present. Omitting CookieSessionConfig adds no idle
+  // limit. Store and check an authenticated deadline inside this cookie,
+  // independently of browser Max-Age. Access-token expiry still requires refresh.
+  // No absolute login-age limit is imposed. Require a whole number of seconds.
+  google.protobuf.Duration idle_timeout = 2 [(validate.rules).duration = {gte: {seconds: 1}}];
+
+  // Extract these claims at login and after refresh. Remove all client-supplied
+  // target headers, regardless of case, then inject authenticated values after
+  // request-header transformations. Omit missing/null claims and empty arrays.
+  // Reject duplicate target headers and values that cannot be represented as
+  // HTTP header values. Cookie and header size limits are implementation details.
+  repeated ClaimToHeader mappings = 3 [(validate.rules).repeated = {min_items: 1}];
+}
+
+// Serialize according to the claim's JSON type: strings are forwarded as-is;
+// numbers and booleans use their JSON representation; objects use compact JSON;
+// arrays use CSV. For arrays, use string elements as-is and compact JSON for other
+// elements, applying CSV quoting/escaping as necessary. The final value must be
+// valid in an HTTP header. Missing/null claims and empty arrays omit the header.
+message ClaimToHeader {
+  enum Source {
+    SOURCE_UNSPECIFIED = 0;
+
+    // Claims from an ID token validated against the configured OIDC issuer.
+    ID_TOKEN = 1;
+
+    // A supported JWT access-token format returned directly by the configured
+    // provider's HTTPS token endpoint. Opaque access tokens cannot use this source.
+    // This source requires an explicit provider contract; access tokens need not
+    // be JWTs under OAuth. ID/access token subject values need not be identical.
+    ACCESS_TOKEN_JWT = 2;
+  }
+
+  Source source = 1 [(validate.rules).enum = {defined_only: true, not_in: [0]}];
+
+  // Top-level claim name, not a JSONPath or expression.
+  string claim = 2 [(validate.rules).string = {min_len: 1}];
+
+  // Case-insensitive target request-header name.
+  string header = 3 [(validate.rules).string = {well_known_regex: HTTP_HEADER_NAME, min_len: 1}];
+}
